@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Retro Space Invaders</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: manipulation;
+        }
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #111;
+            color: #fff;
+            font-family: 'Courier New', Courier, monospace;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            overflow: hidden;
+        }
+        h1 {
+            margin: 5px 0;
+            font-size: 1.2rem;
+            text-align: center;
+            color: #00ff00;
+            text-shadow: 0 0 5px #00ff00;
+        }
+        #game-container {
+            position: relative;
+            width: 100%;
+            max-width: 400px;
+            aspect-ratio: 3 / 4;
+            background: #000;
+            border: 4px solid #333;
+            border-radius: 8px;
+            box-shadow: 0 0 20px rgba(0, 255, 0, 0.1);
+        }
+        canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+        /* スマホ用コントローラー */
+        #controls {
+            width: 100%;
+            max-width: 400px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 15px 10px;
+            gap: 10px;
+        }
+        .btn-group {
+            display: flex;
+            gap: 10px;
+        }
+        .btn {
+            background: #222;
+            border: 2px solid #555;
+            color: white;
+            font-weight: bold;
+            font-size: 1.2rem;
+            border-radius: 50%;
+            width: 60px;
+            height: 60px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            box-shadow: 0 4px 0 #111;
+        }
+        .btn:active {
+            transform: translateY(3px);
+            box-shadow: 0 1px 0 #111;
+            background: #333;
+        }
+        #fire-btn {
+            background: #ff3333;
+            border-color: #ff6666;
+            width: 70px;
+            height: 70px;
+            font-size: 1rem;
+        }
+        #fire-btn:active {
+            background: #cc2222;
+        }
+        /* スタート・ゲームオーバー画面 */
+        #overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.85);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            border-radius: 4px;
+            z-index: 10;
+        }
+        #overlay h2 {
+            color: #ff3333;
+            margin: 0 0 15px 0;
+            font-size: 1.8rem;
+        }
+        #overlay p {
+            margin: 0 0 20px 0;
+            font-size: 1rem;
+            color: #aaa;
+        }
+        #start-btn {
+            background: #00ff00;
+            color: black;
+            border: none;
+            padding: 12px 24px;
+            font-size: 1.1rem;
+            font-family: inherit;
+            font-weight: bold;
+            cursor: pointer;
+            border-radius: 4px;
+            box-shadow: 0 4px 0 #00aa00;
+        }
+        #start-btn:active {
+            transform: translateY(2px);
+            box-shadow: 0 2px 0 #00aa00;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>SPACE INVADERS</h1>
+    
+    <div id="game-container">
+        <canvas id="gameCanvas" width="600" height="800"></canvas>
+        <div id="overlay">
+            <h2 id="overlay-title">INVADERS</h2>
+            <p id="overlay-desc">地球を守れ！</p>
+            <button id="start-btn">PLAY START</button>
+        </div>
+    </div>
+
+    <!-- モバイル用コントローラー -->
+    <div id="controls">
+        <div class="btn-group">
+            <div class="btn" id="left-btn">◀</div>
+            <div class="btn" id="right-btn">▶</div>
+        </div>
+        <div class="btn" id="fire-btn">FIRE</div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const overlay = document.getElementById('overlay');
+        const overlayTitle = document.getElementById('overlay-title');
+        const overlayDesc = document.getElementById('overlay-desc');
+        const startBtn = document.getElementById('start-btn');
+
+        // タッチ＆キーボード入力管理
+        const keys = {};
+        const touch = { left: false, right: false, fire: false };
+
+        // モバイル操作イベント登録
+        setupMobileControls();
+
+        // ゲーム状態
+        let gameActive = false;
+        let score = 0;
+        let player;
+        let playerBullets = [];
+        let invaders = [];
+        let invaderBullets = [];
+        let invaderDirection = 1;
+        let invaderSpeed = 1;
+        let invaderStepDown = false;
+
+        // キャラクター設定
+        class Player {
+            constructor() {
+                this.width = 40;
+                this.height = 20;
+                this.x = canvas.width / 2 - this.width / 2;
+                this.y = canvas.height - 60;
+                this.speed = 5;
+            }
+            draw() {
+                ctx.fillStyle = '#00ff00';
+                // 砲台の形
+                ctx.fillRect(this.x, this.y + 8, this.width, this.height - 8);
+                ctx.fillRect(this.x + 15, this.y, 10, 8);
+            }
+            update() {
+                if (keys['ArrowLeft'] || touch.left) {
+                    this.x -= this.speed;
+                }
+                if (keys['ArrowRight'] || touch.right) {
+                    this.x += this.speed;
+                }
+                // 画面外はみ出し防止
+                if (this.x < 0) this.x = 0;
+                if (this.x > canvas.width - this.width) this.x = canvas.width - this.width;
+            }
+        }
+
+        class Invader {
+            constructor(x, y, type) {
+                this.x = x;
+                this.y = y;
+                this.width = 30;
+                this.height = 25;
+                this.type = type; // 1, 2, 3 (種類)
+                this.points = type * 10;
+            }
+            draw() {
+                ctx.fillStyle = this.type === 3 ? '#ff00ff' : this.type === 2 ? '#00ffff' : '#ffff00';
+                // 簡易ドット絵インベーダー
+                ctx.fillRect(this.x + 5, this.y + 5, this.width - 10, this.height - 10);
+                ctx.fillRect(this.x + 10, this.y, 10, 5);
+                ctx.fillRect(this.x, this.y + 10, 5, 10);
+                ctx.fillRect(this.x + this.width - 5, this.y + 10, 5, 10);
+            }
+        }
+
+        class Bullet {
+            constructor(x, y, dy, color) {
+                this.x = x;
+                this.y = y;
+                this.width = 4;
+                this.height = 12;
+                this.dy = dy;
+                this.color = color;
+            }
+            draw() {
+                ctx.fillStyle = this.color;
+                ctx.fillRect(this.x, this.y, this.width, this.height);
+            }
+            update() {
+                this.y += this.dy;
+            }
+        }
+
+        // 初始化/再開
+        function initGame() {
+            player = new Player();
+            playerBullets = [];
+            invaders = [];
+            invaderBullets = [];
+            score = 0;
+            invaderDirection = 1;
+            invaderSpeed = 1;
+
+            // インベーダーを並べる (5列 x 8行)
+            for (let r = 0; r < 5; r++) {
+                let type = r === 0 ? 3 : (r < 3 ? 2 : 1);
+                for (let c = 0; c < 8; c++) {
+                    invaders.push(new Invader(80 + c * 55, 100 + r * 45, type));
+                }
+            }
+        }
+
+        function spawnBullets() {
+            // プレイヤー射撃
+            if ((keys[' '] || touch.fire) && playerBullets.length < 3) {
+                playerBullets.push(new Bullet(player.x + player.width / 2 - 2, player.y, -7, '#00ff00'));
+                touch.fire = false; // ボタン押しっぱなし連射を防ぐ
+                keys[' '] = false;
+            }
+
+            // インベーダー射撃 (低確率でランダム)
+            if (invaders.length > 0 && Math.random() < 0.015 && invaderBullets.length < 4) {
+                const randomInvader = invaders[Math.floor(Math.random() * invaders.length)];
+                invaderBullets.push(new Bullet(randomInvader.x + randomInvader.width / 2, randomInvader.y + randomInvader.height, 4, '#ff3333'));
+            }
+        }
+
+        function checkCollisions() {
+            // プレイヤーの弾 vs インベーダー
+            for (let b = playerBullets.length - 1; b >= 0; b--) {
+                let bullet = playerBullets[b];
+                for (let i = invaders.length - 1; i >= 0; i--) {
+                    let invader = invaders[i];
+                    if (bullet.x < invader.x + invader.width &&
+                        bullet.x + bullet.width > invader.x &&
+                        bullet.y < invader.y + invader.height &&
+                        bullet.y + bullet.height > invader.y) {
+                        
+                        score += invader.points;
+                        invaders.splice(i, 1);
+                        playerBullets.splice(b, 1);
+                        
+                        // インベーダーが減るたびに少しスピードアップ
+                        invaderSpeed += 0.05;
+                        break;
+                    }
+                }
+            }
+
+            // インベーダーの弾 vs プレイヤー
+            for (let b = invaderBullets.length - 1; b >= 0; b--) {
+                let bullet = invaderBullets[b];
+                if (bullet.x < player.x + player.width &&
+                    bullet.x + bullet.width > player.x &&
+                    bullet.y < player.y + player.height &&
+                    bullet.y + bullet.height > player.y) {
+                    gameOver(false);
+                }
+            }
+
+            // インベーダーが最下部に到達、またはプレイヤーに接触
+            for (let invader of invaders) {
+                if (invader.y + invader.height >= player.y) {
+                    gameOver(false);
+                }
+            }
+
+            // クリア判定
+            if (invaders.length === 0) {
+                gameOver(true);
+            }
+        }
+
+        function gameOver(isWin) {
+            gameActive = false;
+            overlay.style.display = 'flex';
+            overlayTitle.innerText = isWin ? "MISSION CLEAR!" : "GAME OVER";
+            overlayTitle.style.color = isWin ? "#00ff00" : "#ff3333";
+            overlayDesc.innerText = `SCORE: ${score}`;
+            startBtn.innerText = "PLAY AGAIN";
+        }
+
+        // ゲームのメインループ
+        function loop() {
+            if (!gameActive) return;
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // スコア描画
+            ctx.fillStyle = '#fff';
+            ctx.font = '20px "Courier New"';
+            ctx.fillText(`SCORE: ${score}`, 20, 40);
+
+            // プレイヤー更新・描画
+            player.update();
+            player.draw();
+
+            // 弾の生成と処理
+            spawnBullets();
+
+            // プレイヤーの弾更新・描画
+            for (let i = playerBullets.length - 1; i >= 0; i--) {
+                playerBullets[i].update();
+                playerBullets[i].draw();
+                if (playerBullets[i].y < 0) playerBullets.splice(i, 1);
+            }
+
+            // インベーダーの弾更新・描画
+            for (let i = invaderBullets.length - 1; i >= 0; i--) {
+                invaderBullets[i].update();
+                invaderBullets[i].draw();
+                if (invaderBullets[i].y > canvas.height) invaderBullets.splice(i, 1);
+            }
+
+            // インベーダーの移動ロジック
+            invaderStepDown = false;
+            for (let invader of invaders) {
+                invader.x += invaderDirection * invaderSpeed;
+                if (invader.x <= 10 || invader.x >= canvas.width - invader.width - 10) {
+                    invaderStepDown = true;
+                }
+            }
+
+            if (invaderStepDown) {
+                invaderDirection *= -1;
+                for (let invader of invaders) {
+                    invader.y += 20; // 一段下がる
+                }
+            }
+
+            // インベーダー描画
+            for (let invader of invaders) {
+                invader.draw();
+            }
+
+            // 当たり判定
+            checkCollisions();
+
+            requestAnimationFrame(loop);
+        }
+
+        // イベントリスナー関係
+        startBtn.addEventListener('click', () => {
+            overlay.style.display = 'none';
+            gameActive = true;
+            initGame();
+            loop();
+        });
+
+        // キーボード操作
+        window.addEventListener('keydown', e => { keys[e.key] = true; });
+        window.addEventListener('keyup', e => { keys[e.key] = false; });
+
+        // スマホ用タッチイベントの設定
+        function setupMobileControls() {
+            const leftBtn = document.getElementById('left-btn');
+            const rightBtn = document.getElementById('right-btn');
+            const fireBtn = document.getElementById('fire-btn');
+
+            // 左ボタン
+            leftBtn.addEventListener('touchstart', (e) => { e.preventDefault(); touch.left = true; });
+            leftBtn.addEventListener('touchend', () => { touch.left = false; });
+            // 右ボタン
+            rightBtn.addEventListener('touchstart', (e) => { e.preventDefault(); touch.right = true; });
+            rightBtn.addEventListener('touchend', () => { touch.right = false; });
+            // ファイアボタン
+            fireBtn.addEventListener('touchstart', (e) => { e.preventDefault(); touch.fire = true; });
+            fireBtn.addEventListener('touchend', () => { touch.fire = false; });
+        }
+    </script>
+</body>
+</html>
